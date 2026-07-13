@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pitik Nglayap: Cross the Road</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #222;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Arial', sans-serif;
+            color: white;
+            overflow: hidden;
+        }
+        #game-container {
+            text-align: center;
+            max-width: 800px;
+            width: 100%;
+        }
+        canvas {
+            border: 4px solid #fff;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+            background-color: #333333;
+            display: block;
+            margin: 0 auto;
+            transition: background-color 1s ease;
+        }
+        #info {
+            margin-bottom: 10px;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px #000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="info">Tekan **SPASI** atau **Ketuk Layar** untuk Melompat</div>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // Status Game & Leveling
+        let score = 0;
+        let gameOver = false;
+        let speedMultiplier = 1;
+        let currentLevel = 1;
+        let levelName = "Level 1: Jalan Pedesaan";
+
+        // Konfigurasi Warna Tema Lingkungan per Level
+        let envColors = {
+            sky: "#8BC34A",       
+            ground: "#4CAF50",    
+            road: "#333333"       
+        };
+
+        // Garis Marka Jalan Dinamis
+        let lineOffset = 0;
+
+        // Konfigurasi Pitik (Ayam)
+        const pitik = {
+            x: 120,
+            y: 300,
+            width: 40,
+            height: 40,
+            gravity: 0.6,
+            velocity: 0,
+            jumpPower: -12,
+            isJumping: false,
+            draw: function() {
+                // Badan Ayam (Oranye)
+                ctx.fillStyle = "#FF9800";
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // Jengger (Merah)
+                ctx.fillStyle = "#FF0000";
+                ctx.fillRect(this.x + 25, this.y - 10, 10, 10);
+                
+                // Paruh (Kuning)
+                ctx.fillStyle = "#FFEB3B";
+                ctx.fillRect(this.x + 35, this.y + 10, 10, 8);
+                
+                // Mata (Hitam)
+                ctx.fillStyle = "#000000";
+                ctx.fillRect(this.x + 25, this.y + 5, 4, 4);
+            },
+            jump: function() {
+                if (!this.isJumping) {
+                    this.velocity = this.jumpPower;
+                    this.isJumping = true;
+                }
+            },
+            update: function() {
+                this.velocity += this.gravity;
+                this.y += this.velocity;
+
+                // Batasan mendarat di atas aspal jalan raya
+                if (this.y >= 310) {
+                    this.y = 310;
+                    this.velocity = 0;
+                    this.isJumping = false;
+                }
+            }
+        };
+
+        // Kumpulan Tipe Kendaraan Acak
+        const vehicleTypes = [
+            { type: "motor", width: 45, height: 25, yOffset: 5, color: "#E91E63" },
+            { type: "mobil", width: 70, height: 35, yOffset: 0, color: "#2196F3" },
+            { type: "truk", width: 110, height: 50, yOffset: -15, color: "#9C27B0" }
+        ];
+
+        // Object Generator Kendaraan Berbasis Array
+        let activeVehicles = [];
+
+        function spawnVehicle() {
+            const randType = vehicleTypes[Math.floor(Math.random() * vehicleTypes.length)];
+            const baseSpeed = (Math.random() * 2 + 5) * speedMultiplier;
+            
+            activeVehicles.push({
+                x: canvas.width + 50,
+                y: 340 - randType.height + randType.yOffset,
+                width: randType.width,
+                height: randType.height,
+                type: randType.type,
+                color: randType.color,
+                speed: baseSpeed
+            });
+        }
+
+        // Fungsi Manajemen Logika Kenaikan Level Real-time
+        function checkLevelProgression() {
+            if (score <= 5) {
+                currentLevel = 1;
+                levelName = "Level 1: Jalan Pedesaan";
+                envColors.sky = "#8BC34A";
+                envColors.ground = "#4CAF50";
+                envColors.road = "#333333";
+            } else if (score > 5 && score <= 15) {
+                currentLevel = 2;
+                levelName = "Level 2: Jalur Lingkar Kota";
+                envColors.sky = "#E67E22";   
+                envColors.ground = "#D35400"; 
+                envColors.road = "#424242";   
+            } else {
+                currentLevel = 3;
+                levelName = "Level 3: Tol Antar Kota (MODE BRUTAL)";
+                envColors.sky = "#1A237E";   
+                envColors.ground = "#0D47A1"; 
+                envColors.road = "#1A1A1A";   
+            }
+            canvas.style.backgroundColor = envColors.road;
+        }
+
+        function updateVehicles() {
+            for (let i = 0; i < activeVehicles.length; i++) {
+                activeVehicles[i].x -= activeVehicles[i].speed;
+                
+                // Deteksi benturan berbasis AABB
+                if (
+                    pitik.x < activeVehicles[i].x + activeVehicles[i].width &&
+                    pitik.x + pitik.width > activeVehicles[i].x &&
+                    pitik.y < activeVehicles[i].y + activeVehicles[i].height &&
+                    pitik.y + pitik.height > activeVehicles[i].y
+                ) {
+                    gameOver = true;
+                }
+            }
+
+            // Hapus kendaraan jika lolos layar kiri
+            if (activeVehicles.length > 0 && activeVehicles[0].x < -activeVehicles[0].width) {
+                activeVehicles.shift();
+                score++;
+                
+                speedMultiplier += 0.06; 
+                checkLevelProgression();
+            }
+
+            // Spawning prosedural berkala
+            if (activeVehicles.length === 0 || (canvas.width - activeVehicles[activeVehicles.length - 1].x) > (Math.random() * 150 + 250)) {
+                spawnVehicle();
+            }
+        }
+
+        function drawVehicles() {
+            activeVehicles.forEach(vehicle => {
+                // Body Utama Kendaraan
+                ctx.fillStyle = vehicle.color;
+                ctx.fillRect(vehicle.x, vehicle.y, vehicle.width, vehicle.height);
+
+                // Aksesoris jendela kaca
+                ctx.fillStyle = "#E0E0E0";
+                if (vehicle.type === "mobil") {
+                    ctx.fillRect(vehicle.x + 10, vehicle.y + 5, 20, 12);
+                } else if (vehicle.type === "truk") {
+                    ctx.fillRect(vehicle.x + 15, vehicle.y + 5, 25, 15);
+                }
+
+                // Roda Dinamis Objek
+                ctx.fillStyle = "#111111";
+                if (vehicle.type === "motor") {
+                    ctx.beginPath(); ctx.arc(vehicle.x + 8, vehicle.y + vehicle.height, 6, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(vehicle.x + vehicle.width - 8, vehicle.y + vehicle.height, 6, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    ctx.beginPath(); ctx.arc(vehicle.x + 15, vehicle.y + vehicle.height, 9, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(vehicle.x + vehicle.width - 15, vehicle.y + vehicle.height, 9, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+        }
+
+        // Lingkungan Tema Jalan Raya Dinamis per Level
+        function drawEnvironment() {
+            ctx.fillStyle = envColors.road;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = envColors.sky;
+            ctx.fillRect(0, 0, canvas.width, 100);
+
+            ctx.fillStyle = envColors.ground;
+            ctx.fillRect(0, 350, canvas.width, 50);
+
+            ctx.fillStyle = (currentLevel === 3) ? "#FFD54F" : "#FFFFFF";
+            
+            if (!gameOver) {
+                lineOffset -= (4 * speedMultiplier);
+                if (lineOffset < -60) lineOffset = 0;
+            }
+            for (let x = lineOffset; x < canvas.width; x += 60) {
+                ctx.fillRect(x, 220, 35, 6);
+            }
+        }
+
+        // Tampilkan User Interface
+        function drawUI() {
+            ctx.fillStyle = "#FFFFFF";
+            ctx.font = "bold 16px Arial";
+            ctx.textAlign = "left";
+            ctx.fillText(`Skor Jarak: ${score} meter`, 25, 40);
+
+            ctx.fillStyle = (currentLevel === 3) ? "#FF5252" : (currentLevel === 2) ? "#FF9800" : "#2196F3";
+            ctx.font = "bold 16px Arial";
+            ctx.fillText(levelName, 25, 65);
+
+            if (gameOver) {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = "#FF1744";
+                ctx.font = "bold 36px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("GAME OVER: PITIK TERTABRAK!", canvas.width / 2, canvas.height / 2 - 20);
+                
+                ctx.fillStyle = "#FFFFFF";
+                ctx.font = "20px Arial";
+                ctx.fillText(`Total Jarak: ${score} Meter | Bertahan hingga ${levelName.split(':')[0]}`, canvas.width / 2, canvas.height / 2 + 20);
+                ctx.fillText("Tekan SPASI atau KLIK untuk Re-run Projek", canvas.width / 2, canvas.height / 2 + 60);
+            }
+        }
+
+        // Reset Game
+        function resetGame() {
+            score = 0;
+            gameOver = false;
+            speedMultiplier = 1;
+            pitik.y = 310;
+            pitik.velocity = 0;
+            activeVehicles = [];
+            checkLevelProgression();
+            spawnVehicle();
+        }
+
+        // Game Loop Utama HTML5 Canvas
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawEnvironment();
+
+            if (!gameOver) {
+                pitik.update();
+                updateVehicles();
+            }
+
+            pitik.draw();
+            drawVehicles();
+            drawUI();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Kontrol Aksi
+        window.addEventListener("keydown", function(e) {
+            if (e.code === "Space") {
+                if (gameOver) resetGame();
+                else pitik.jump();
+            }
+        });
+
+        window.addEventListener("touchstart", function() {
+            if (gameOver) resetGame();
+            else pitik.jump();
+        });
+
+        canvas.addEventListener("click", function() {
+            if (gameOver) resetGame();
+            else pitik.jump();
+        });
+
+        // Eksekusi Awal
+        resetGame();
+        gameLoop();
+    </script>
+</body>
+</html>
